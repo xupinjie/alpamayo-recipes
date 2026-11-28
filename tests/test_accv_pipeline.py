@@ -442,6 +442,42 @@ class AccvPipelineTests(unittest.TestCase):
 
         self.assertTrue(demuxer.use_gop_cache)
 
+    def test_worker_queues_one_pin_per_camera_gop_without_reordering_frames(self):
+        module = _load_nvc_gop_module()
+        calls = []
+
+        def lookup(path, frame):
+            calls.append((path, frame))
+            start = (frame // 4) * 4
+            return types.SimpleNamespace(first_frame_id=start, gop_len=4, shm_name=str(start))
+
+        request = module.NvcGopRequest(("a", "b"), ((4, 1, 5, 1), (2, 3)), ("left", "right"))
+        result = module.materialize_gop_request(request, store=types.SimpleNamespace(lookup=lookup), demuxer=None)
+        self.assertEqual(calls, [("a", 4), ("a", 1), ("b", 2)])
+        self.assertEqual(result.frame_ids, request.frame_ids)
+        self.assertEqual([[r.first_frame_id for r in rs] for rs in result.gop_refs], [[0, 4], [0]])
+
+    def test_consumer_acknowledges_equal_worker_pins_before_decoder_dedup(self):
+        module = _load_prefetcher_module()
+        pins = [types.SimpleNamespace(first_frame_id=0, gop_len=4, shm_name="same", data_size=1)
+                for _ in range(2)]
+        opened, submitted = [], []
+
+        def open_batch(refs):
+            opened.extend(refs)
+            return [types.SimpleNamespace(nbytes=1) for _ in refs]
+
+        owner = object.__new__(module.NvcGopBatchPrefetcher)
+        owner.max_grouped_frames = 4
+        owner._store = types.SimpleNamespace(get_batch=open_batch)
+        owner._decoder = types.SimpleNamespace(DecodeFromGOPListRGB=lambda *args: submitted.append(args))
+        reqs = [module.NvcGopRequest(("a",), ((i,),), ("front",), ((r,),)) for i, r in zip((2, 0), pins)]
+        pending = owner._submit({"inputs": {module.NVC_GOP_REQUEST_KEY: reqs}})
+        self.assertEqual(list(map(id, opened)), list(map(id, pins)))
+        self.assertEqual(len(submitted[0][0][0]), 1)
+        self.assertEqual(submitted[0][2], [[2, 0]])
+        self.assertEqual([sample[0].frame_positions for sample in pending.sample_occurrences], [(0,), (1,)])
+
     def test_nested_cuda_tensors_are_recorded_on_consumer_stream_once(self) -> None:
         module = _load_prefetcher_module()
         stream = object()

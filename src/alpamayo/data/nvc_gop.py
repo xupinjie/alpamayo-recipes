@@ -120,6 +120,10 @@ def materialize_gop_request(
     for video_path, frame_ids in zip(request.video_paths, request.frame_ids):
         unique_refs: dict[tuple[int, int, str], Any] = {}
         for frame_id in frame_ids:
+            # One pinned handoff per distinct GOP in this camera request.
+            if any(r.first_frame_id <= frame_id < r.first_frame_id + r.gop_len
+                   for r in unique_refs.values()):
+                continue
             ref = store.lookup(video_path, int(frame_id))
             if ref is None:
                 # The ACCV GOP cache is local to this worker.  Its returned
