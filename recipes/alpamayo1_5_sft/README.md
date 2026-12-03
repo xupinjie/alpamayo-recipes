@@ -55,15 +55,18 @@ clone needed.
 
 The `sft_stage1_nav_nvc_gop` configuration uses ACCV-Lab to demux GOPs in
 DataLoader workers and decode them with NVDEC in the training process. It is
-optional: the normal image-based configurations do not require it. On a GPU
-node with CUDA Toolkit and FFmpeg development packages available, install the
-decoder into the active `a1_5_sft` environment as follows:
+optional. The 10B training runs used the ACCV-Lab revision below. Its
+`SharedGopStore` pins each worker's GOP until the training process opens the
+reference with `get_batch`. On a GPU node with CUDA Toolkit and FFmpeg
+development packages, install the decoder into the active `a1_5_sft` environment.
 
 ```bash
-git clone --recurse-submodules https://github.com/NVIDIA/ACCV-Lab.git \
-  ../ACCV-Lab
+git clone https://github.com/NVIDIA/ACCV-Lab.git ../ACCV-Lab
 cd ../ACCV-Lab
-uv pip install scikit-build ninja setuptools-scm accvlab-build-config
+git fetch origin 7b587321db621e773a60a24e441a2c3353ce69bd
+git switch --detach FETCH_HEAD
+git submodule update --init --recursive
+uv pip install scikit-build ninja setuptools-scm ./build_config
 sed -i 's#"accvlab-build-config @ file:../../build_config",#"accvlab-build-config",#' \
   packages/on_demand_video_decoder/pyproject.toml
 FFMPEG_DIR=/path/to/ffmpeg-prefix uv pip install --no-build-isolation \

@@ -650,14 +650,18 @@ class _DecodeTransformWorker:
                 continue
         return False
 
+    def _decode_gop_batch(self, raw_batch: Any):
+        pending = self.owner._submit(raw_batch)
+        samples = self.owner._collect_and_clone(pending)
+        return self.owner._materialize(pending, samples)
+
     def _run(self) -> None:
         try:
             torch.cuda.set_device(self.owner.device)
+            decode_batch = getattr(self.owner, "_decode_batch", self._decode_gop_batch)
             while not self._stop_requested.is_set():
                 raw_batch = next(self.raw_iterator)
-                pending = self.owner._submit(raw_batch)
-                owned_samples = self.owner._collect_and_clone(pending)
-                result = self.owner._materialize(pending, owned_samples)
+                result = decode_batch(raw_batch)
                 if not self._publish(result):
                     return
         except StopIteration:
